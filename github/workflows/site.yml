@@ -1,0 +1,48 @@
+name: AI Model Radar Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '0 2 * * 1'
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: radar-pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Refresh authorized data
+        if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && vars.ALLOW_PUBLIC_DATA == 'yes' }}
+        env:
+          AA_API_KEY: ${{ secrets.AA_API_KEY }}
+          ALLOW_PUBLIC_DATA: ${{ vars.ALLOW_PUBLIC_DATA }}
+        run: |
+          python scripts/update.py
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/snapshots.json data/snapshots.js
+          if ! git diff --cached --quiet; then
+            git commit -m "Refresh weekly model snapshot"
+            git push origin HEAD:main
+          fi
+      - uses: actions/configure-pages@v5
+      - name: Stage public files
+        run: |
+          mkdir -p _site/data
+          cp index.html _site/
+          cp data/snapshots.js _site/data/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - name: Publish
+        id: deployment
+        uses: actions/deploy-pages@v4
